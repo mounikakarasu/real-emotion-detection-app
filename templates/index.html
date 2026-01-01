@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Real-Time Emotion Detection</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            background-color: #2c3e50;
+            color: white;
+            height: 100vh;
+            overflow: hidden;
+        }
+        .bg-container {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+           
+            background-image: url("{{ url_for('static', filename='bg.jpg') }}");
+            background-size: cover;
+            background-position: center;
+            opacity: 0.2;
+            z-index: -1;
+        }
+        #sidebar {
+            width: 200px;
+            background-color: rgba(0, 0, 0, 0.8);
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            border-right: 1px solid #444;
+        }
+        #sidebar h2 { margin-top: 0; color: #ecf0f1; }
+        #sidebar ul { list-style: none; padding: 0; }
+        #sidebar li { padding: 10px; margin: 5px 0; background: #34495e; border-radius: 5px; text-align: center; }
+        
+        #content {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+        #video-container {
+            position: relative;
+            border: 5px solid #ecf0f1;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+        #video, #overlay { display: block; }
+        #overlay { position: absolute; top: 0; left: 0; z-index: 10; }
+        .controls { margin-top: 20px; }
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            cursor: pointer;
+            background-color: #27ae60;
+            color: white;
+            border: none;
+            border-radius: 5px;
+        }
+        button:hover { background-color: #2ecc71; }
+    </style>
+</head>
+<body>
+
+<div class="bg-container"></div>
+
+<div id="sidebar">
+    <h2>Emotions</h2>
+    <ul>
+        <li>Anger</li>
+        <li>Disgust</li>
+        <li>Fear</li>
+        <li>Happy</li>
+        <li>Neutral</li>
+        <li>Sad</li>
+        <li>Surprise</li>
+    </ul>
+</div>
+
+<div id="content">
+    <h1>Emotion AI Dashboard</h1>
+    <div id="video-container">
+        <video id="video" width="640" height="480" autoplay muted></video>
+        <canvas id="overlay" width="640" height="480"></canvas>
+    </div>
+    
+    <div class="controls">
+        <button onclick="toggleProcessing()" id="toggleBtn">Stop AI Processing</button>
+    </div>
+</div>
+
+<script>
+    const video = document.getElementById('video');
+    const overlay = document.getElementById('overlay');
+    const ctx = overlay.getContext('2d');
+    let processingInterval = null;
+    let isProcessing = false;
+
+    // Start Webcam (30 FPS Stream)
+    navigator.mediaDevices.getUserMedia({ video: true })
+        .then(stream => {
+            video.srcObject = stream;
+            video.onloadedmetadata = () => {
+                video.play();
+                startProcessing();
+            };
+        })
+        .catch(err => console.error("Camera Error:", err));
+
+    // Capture Frame and Send to Backend
+    function sendFrame() {
+        const canvas = document.createElement('canvas');
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const context = canvas.getContext('2d');
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        canvas.toBlob(blob => {
+            const formData = new FormData();
+            formData.append('image', blob, 'frame.jpg');
+
+            fetch('/detect-emotion', {
+                method: 'POST',
+                body: formData
+            })
+            .then(response => response.json())
+            .then(data => {
+                drawBoxes(data);
+            })
+            .catch(err => console.error("API Error:", err));
+        }, 'image/jpeg');
+    }
+
+    function drawBoxes(data) {
+        ctx.clearRect(0, 0, overlay.width, overlay.height);
+        data.forEach(prediction => {
+            const [x, y, w, h] = prediction.box;
+            const emotion = prediction.emotion;
+
+            ctx.strokeStyle = '#00FF00';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(x, y, w, h);
+            
+            ctx.fillStyle = '#00FF00';
+            ctx.fillRect(x, y - 25, w, 25);
+            
+            ctx.fillStyle = 'black';
+            ctx.font = 'bold 18px Arial';
+            ctx.fillText(emotion, x + 5, y - 5);
+        });
+    }
+
+    function startProcessing() {
+        if (!isProcessing) {
+            processingInterval = setInterval(sendFrame, 1000); // 1 FPS throttling
+            isProcessing = true;
+            document.getElementById('toggleBtn').innerText = "Stop AI Processing";
+            document.getElementById('toggleBtn').style.backgroundColor = "#c0392b";
+        }
+    }
+
+    function toggleProcessing() {
+        if (isProcessing) {
+            clearInterval(processingInterval);
+            isProcessing = false;
+            ctx.clearRect(0, 0, overlay.width, overlay.height);
+            document.getElementById('toggleBtn').innerText = "Start AI Processing";
+            document.getElementById('toggleBtn').style.backgroundColor = "#27ae60";
+        } else {
+            startProcessing();
+        }
+    }
+</script>
+
+</body>
+</html>
